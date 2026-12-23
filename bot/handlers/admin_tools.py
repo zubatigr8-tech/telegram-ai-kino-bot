@@ -30,7 +30,13 @@ async def server_info(message: Message) -> None:
         where = f"🖥️ <b>Kompyuterda</b> ishlayapti ({platform.system()})"
     uptime = datetime.datetime.now(datetime.timezone.utc) - _STARTED_AT
     hours, rest = divmod(int(uptime.total_seconds()), 3600)
-    await message.answer(f"{where}\n⏱ Ishga tushganiga: {hours} soat {rest // 60} daqiqa")
+    from bot.ytdlp_updater import enabled, installed_version
+
+    await message.answer(
+        f"{where}\n⏱ Ishga tushganiga: {hours} soat {rest // 60} daqiqa\n"
+        f"📦 yt-dlp: {installed_version() or '—'}"
+        + (" (har kuni avtomatik yangilanadi)" if enabled() else "")
+    )
 
 
 COOKIES_HELP = (

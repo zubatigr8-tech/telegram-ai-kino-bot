@@ -9,13 +9,22 @@ umumiy bo'lgani uchun ularni turli oqimlar (thread) orasida bo'lishish xatolikka
 Mahalliy kompyuterda ishlash uchun bu fayl SHART EMAS — u yerda
 `python -m bot.main` va `python -m admin_panel.main` alohida ishlatiladi."""
 import asyncio
+import logging
 import os
 
-import uvicorn
+logging.basicConfig(level=logging.INFO, format="%(asctime)s | %(levelname)s | %(name)s | %(message)s")
 
-from admin_panel.main import app as admin_app
-from bot.main import main as run_bot
-from shared.config import settings
+# yt-dlp'ni bot import qilishidan OLDIN yangilaymiz: Instagram/YouTube o'zgarishlariga moslashgan
+# eng yangi versiya ishlatilsin (hostingda; qarang: bot/ytdlp_updater.py)
+from bot.ytdlp_updater import update_on_startup  # noqa: E402
+
+update_on_startup()
+
+import uvicorn  # noqa: E402
+
+from admin_panel.main import app as admin_app  # noqa: E402
+from bot.main import main as run_bot  # noqa: E402
+from shared.config import settings  # noqa: E402
 
 
 async def main() -> None:

@@ -32,6 +32,7 @@ from bot.media.downloader import (
     VideoResult,
     download_video,
     find_and_download_song,
+    platform_blocked_recently,
     youtube_blocked_recently,
 )
 from bot.media.ffmpeg import has_audio, to_mp3
@@ -86,7 +87,12 @@ def _video_caption(title: str | None, platform: str, mention: str) -> str:
     return "\n\n".join(lines)
 
 
-_last_block_alert = 0.0
+def is_idle() -> bool:
+    """Hozir hech kim video/qo'shiq yuklamayapti (bot'ni xavfsiz qayta ishga tushirish mumkin)."""
+    return not _busy_users and _download_slots._value == settings.MAX_CONCURRENT_DOWNLOADS
+
+
+_last_block_alert: float | None = None  # monotonic() server ishga tushgandan boshlab sanaladi
 BLOCK_ALERT_INTERVAL = 3 * 3600
 
 
@@ -94,15 +100,21 @@ async def notify_admins_if_blocked(bot: Bot) -> None:
     """YouTube serverni "bot" deb to'sgani sababli qo'shiq yuklanmasa — adminlarga (3 soatda bir marta)
     yechimini aytadi: cookies yuklash yoki yt-dlp'ni yangilash."""
     global _last_block_alert
-    if not youtube_blocked_recently() or time.monotonic() - _last_block_alert < BLOCK_ALERT_INTERVAL:
+    youtube, platform = youtube_blocked_recently(), platform_blocked_recently()
+    if not (youtube or platform):
+        return
+    if _last_block_alert is not None and time.monotonic() - _last_block_alert < BLOCK_ALERT_INTERVAL:
         return
     _last_block_alert = time.monotonic()
+    blocked = " va ".join(name for name, flag in (("YouTube", youtube), ("Instagram/TikTok", platform)) if flag)
     text = (
-        "⚠️ <b>YouTube serverni bloklayapti</b> — qo'shiqlar YouTube'dan yuklanmayapti "
-        "(bot SoundCloud'dan topishga harakat qiladi, lekin hamma qo'shiq u yerda yo'q).\n\n"
-        "Yechim:\n"
-        "1. YouTube akkauntingiz cookies faylini botga yuboring — /cookies (yo'riqnoma).\n"
-        "2. Railway'da Redeploy qiling — eng yangi yt-dlp o'rnatiladi."
+        f"⚠️ <b>{blocked} serverga videolarni bermayapti</b> — foydalanuvchilar "
+        "\"yuklab bo'lmadi\" xabarini olyapti.\n\n"
+        "Eng ko'p uchraydigan sabab — cookies eskirgan yoki yo'q. Yechim:\n"
+        "1. Brauzerda o'sha saytga (Instagram / YouTube) kiring va cookies faylini qayta eksport qilib, "
+        "shu botga fayl qilib yuboring — /cookies (yo'riqnoma).\n"
+        "2. YouTube uchun alohida (asosiy bo'lmagan) Google akkauntdan foydalaning.\n\n"
+        "yt-dlp har kuni avtomatik yangilanadi (/server — versiyasi)."
     )
     for admin_id in settings.ADMIN_IDS:
         try:
@@ -312,6 +324,7 @@ async def handle_media_link(message: Message) -> None:
         await _process(message, url, platform, status)
     except MediaError as exc:
         await _safe_edit(status, f"❌ {h(str(exc))}")
+        await notify_admins_if_blocked(message.bot)
     except Exception:
         logger.exception("Havolani ishlashda xatolik: %s", url)
         await _safe_edit(status, "❌ Kutilmagan xatolik yuz berdi. Birozdan so'ng qayta urinib ko'ring.")

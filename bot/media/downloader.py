@@ -278,8 +278,14 @@ def _friendly_error(exc: Exception) -> MediaError:
             "YouTube vaqtincha yuklashga ruxsat bermayapti. Birozdan so'ng qayta urinib ko'ring "
             "yoki boshqa havola yuboring."
         )
-    if "private" in text or "login" in text or "sign in" in text or "cookies" in text:
-        return MediaError("Bu video yopiq (private) yoki kirish talab qiladi — yuklab bo'lmadi.")
+    if "private" in text and "rate" not in text:
+        return MediaError("Bu video yopiq (private) akkauntda — yuklab bo'lmadi.")
+    if any(marker in text for marker in ("login", "log in", "sign in", "cookies", "rate-limit", "rate limit",
+                                         "empty media response")):
+        return MediaError(
+            "Platforma hozir bu videoni serverga bermayapti (login talab qilyapti). "
+            "Adminga xabar berildi — birozdan so'ng qayta urinib ko'ring."
+        )
     if "unavailable" in text or "not available" in text or "removed" in text or "404" in text:
         return MediaError("Video topilmadi yoki o'chirilgan.")
     if "duration" in text or "does not pass filter" in text:
@@ -298,10 +304,27 @@ def _download_video_sync(url: str, outdir: Path, sort: list[str]) -> VideoResult
         "merge_output_format": "mp4",
         "match_filter": match_filter_func(f"duration <=? {settings.MAX_VIDEO_DURATION}"),
     })
-    try:
-        info = _extract(opts, url, download=True)
-    except DownloadError as exc:
-        raise _friendly_error(exc) from exc
+    info = None
+    last_exc: Exception | None = None
+    for name, attempt_opts in _attempts(url, opts):
+        try:
+            with yt_dlp.YoutubeDL(attempt_opts) as ydl:
+                info = ydl.extract_info(url, download=True)
+        except DownloadError as exc:
+            last_exc = exc
+            if _is_youtube(url):
+                _note_youtube_block(exc)
+            else:
+                _note_platform_block(exc)
+            logger.warning("Video yuklanmadi [%s] %s: %s", name, url, exc)
+            if _is_final_error(exc):
+                break  # video yopiq/o'chirilgan/juda uzun — boshqa urinish yordam bermaydi
+            continue
+        if name != "standart":
+            logger.info("Video yuklandi [%s]: %s", name, url)
+        break
+    if info is None and last_exc is not None:
+        raise _friendly_error(last_exc) from last_exc
     if not info:
         raise MediaError("Video juda uzun yoki yuklab bo'lmadi.")
 
@@ -527,24 +550,59 @@ def youtube_blocked_recently(seconds: float = 600) -> bool:
     return bool(_youtube_blocked_at) and time.monotonic() - _youtube_blocked_at < seconds
 
 
-def _audio_attempts(url: str, outdir: Path) -> list[tuple[str, dict]]:
-    """Audio yuklash urinishlari. YouTube hosting IP'larini tez-tez to'sadi: shunda cookies'siz va
-    boshqa klientlar (android_vr, tv...) bilan qayta urinamiz — ular ko'pincha to'silmaydi."""
-    opts = _base_opts(outdir)
-    opts["format"] = AUDIO_FORMAT
+# Instagram/TikTok login so'ragan yoki limitga tushgan oxirgi vaqt (cookies eskirgan bo'lishi mumkin)
+_platform_blocked_at = 0.0
+_PLATFORM_BLOCK_MARKERS = ("login required", "rate-limit", "rate limit", "empty media response",
+                           "log in", "not available", "unable to extract", "403")
+
+
+def _note_platform_block(exc: Exception) -> None:
+    global _platform_blocked_at
+    text = str(exc).lower()
+    if any(marker in text for marker in _PLATFORM_BLOCK_MARKERS):
+        _platform_blocked_at = time.monotonic()
+
+
+def platform_blocked_recently(seconds: float = 600) -> bool:
+    return bool(_platform_blocked_at) and time.monotonic() - _platform_blocked_at < seconds
+
+
+def _is_final_error(exc: Exception) -> bool:
+    """Qayta urinish foyda bermaydigan xatolar: video o'chirilgan, yopiq akkaunt, juda uzun."""
+    text = str(exc).lower()
+    return any(marker in text for marker in (
+        "does not pass filter", "video has been removed", "this video is private",
+        "private video", "video unavailable. this video has been removed", "copyright",
+    ))
+
+
+def _attempts(url: str, opts: dict) -> list[tuple[str, dict]]:
+    """Yuklash urinishlari: standart → cookies'siz (eskirgan cookies yuklashni buzishi mumkin) →
+    YouTube'da boshqa klientlar (android_vr, tv...) — hosting IP'si to'silganda ular ko'pincha ishlaydi."""
     attempts = [("standart", opts)]
-    if not _is_youtube(url):
-        return attempts
     no_cookies = {k: v for k, v in opts.items() if k != "cookiefile"}
     if "cookiefile" in opts:
         attempts.append(("cookies'siz", no_cookies))
-    clients = _alt_youtube_clients()
-    if clients:
-        attempts.append((
-            f"klientlar: {','.join(clients)}",
-            {**no_cookies, "extractor_args": {"youtube": {"player_client": clients}}},
-        ))
+    if _is_youtube(url):
+        clients = _alt_youtube_clients()
+        if clients:
+            attempts.append((
+                f"klientlar: {','.join(clients)}",
+                {**no_cookies, "extractor_args": {"youtube": {"player_client": clients}}},
+            ))
+            if "cookiefile" in opts:
+                # Ba'zi klientlar cookies bilan ishlaydi — to'liq to'silganda oxirgi imkoniyat
+                attempts.append((
+                    f"cookies + klientlar: {','.join(clients)}",
+                    {**opts, "extractor_args": {"youtube": {"player_client": clients}}},
+                ))
     return attempts
+
+
+def _audio_attempts(url: str, outdir: Path) -> list[tuple[str, dict]]:
+    opts = _base_opts(outdir)
+    opts["format"] = AUDIO_FORMAT
+    return _attempts(url, opts)
 
 
 def _download_audio_sync(url: str, outdir: Path) -> AudioResult:

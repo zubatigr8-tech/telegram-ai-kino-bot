@@ -36,6 +36,7 @@ async def server_info(message: Message) -> None:
         f"{where}\n⏱ Ishga tushganiga: {hours} soat {rest // 60} daqiqa\n"
         f"📦 yt-dlp: {installed_version() or '—'}"
         + (" (har kuni avtomatik yangilanadi)" if enabled() else "")
+        + f"\n🛡 Zaxira proksi (DOWNLOAD_PROXY): {'✅ bor' if settings.DOWNLOAD_PROXY else '❌ yo‘q'}"
     )
 
 

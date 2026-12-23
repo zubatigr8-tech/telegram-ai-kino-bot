@@ -55,6 +55,10 @@ class Settings:
     # Kompyuter/server Telegram yoki YouTube'ga to'g'ridan-to'g'ri ulana olmasa — proksi.
     # Masalan: socks5://127.0.0.1:1080 yoki http://user:pass@host:port. Ixtiyoriy.
     PROXY_URL: str = os.getenv("PROXY_URL", "").strip()
+    # Faqat video/qo'shiq yuklash uchun ZAXIRA proksi (rezidensial proksi tavsiya etiladi).
+    # Bot avval to'g'ridan-to'g'ri yuklaydi; Instagram/YouTube serverni to'sgandagina shu proksi orqali
+    # qayta urinadi — trafik faqat kerak bo'lganda sarflanadi. Masalan: http://user:pass@host:port
+    DOWNLOAD_PROXY: str = os.getenv("DOWNLOAD_PROXY", "").strip()
 
     # --- Kanalga qo'shilish so'rovlari (zayavkalar) ---
     # Bot zayavkalarni o'zi tasdiqlamaydi: faqat yig'adi, admin /zayavkalar buyrug'i bilan hammasini tasdiqlaydi.

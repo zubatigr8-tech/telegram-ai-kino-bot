@@ -596,6 +596,19 @@ def _attempts(url: str, opts: dict) -> list[tuple[str, dict]]:
                     f"cookies + klientlar: {','.join(clients)}",
                     {**opts, "extractor_args": {"youtube": {"player_client": clients}}},
                 ))
+    proxy = settings.DOWNLOAD_PROXY
+    if proxy and opts.get("proxy") != proxy:
+        # Hamma to'g'ridan-to'g'ri urinishlar to'silsa — rezidensial proksi orqali (serverni to'smaydi)
+        attempts.append(("proksi", {**opts, "proxy": proxy}))
+        if "cookiefile" in opts:
+            attempts.append(("proksi, cookies'siz", {**no_cookies, "proxy": proxy}))
+        if _is_youtube(url):
+            clients = _alt_youtube_clients()
+            if clients:
+                attempts.append((
+                    "proksi + klientlar",
+                    {**no_cookies, "proxy": proxy, "extractor_args": {"youtube": {"player_client": clients}}},
+                ))
     return attempts
 
 
